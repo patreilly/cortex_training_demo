@@ -280,6 +280,11 @@ def main():
     ap.add_argument("--out-dir", default=str(HERE / "data"))
     ap.add_argument("--traces", default=str(ROOT / "traces" / "raw" / "full.jsonl"),
                     help="trace file from run_traces.py (raw/pilot.jsonl for a pilot run)")
+    ap.add_argument("--answer-oversample", type=int, default=0,
+                    help="add K extra single-turn examples per trace that train only the final answer "
+                         "(same replay format as eval_student.py), to upweight answering after tool results")
+    ap.add_argument("--answer-max-len", type=int, default=12000,
+                    help="skip answer-only duplicates longer than this many tokens")
     ap.add_argument("--per-turn", action="store_true",
                     help="one example per assistant turn; prior assistant turns carry no reasoning "
                          "(matches what the serving endpoint accepts) and only the last turn is trained")
@@ -335,15 +340,23 @@ def main():
                 if hits:
                     raise SystemExit(f"LEAK in {cid}: {sorted(set(hits))[:10]}")
             variants = per_turn_variants(msgs) if args.per_turn else [msgs]
+            if args.answer_oversample and not args.per_turn:
+                variants += [per_turn_variants(msgs)[-1]] * args.answer_oversample
             for k, vmsgs in enumerate(variants):
+                answer_only = args.answer_oversample and not args.per_turn and k >= 1
                 text = tok.apply_chat_template(vmsgs, tools=tools, tokenize=False)
                 ids = tok(text, add_special_tokens=False)["input_ids"]
+                if answer_only and len(ids) > args.answer_max_len:
+                    stats["skip_answer_too_long"] += 1
+                    continue
                 if len(ids) > args.max_seq_len:
                     stats["skip_too_long"] += 1
                     continue
                 labels = assistant_labels(ids, tok, mask_empty_think=not args.drop_thinking)
-                if args.per_turn:
+                if args.per_turn or answer_only:
                     labels = last_span_only(labels)
+                if answer_only:
+                    stats["answer_only"] += 1
                 n_tr = sum(l != IGNORE for l in labels)
                 if n_tr == 0:
                     stats["skip_nothing_trained"] += 1

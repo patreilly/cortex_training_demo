@@ -75,6 +75,25 @@ python sft/breakdown.py base_qwen35_4b student_qwen35_4b_v4
 ```
 Each eval deploys a model, replays every held-out assistant turn, and drops the deployment when it finishes. If a run is interrupted, drop the deployment yourself, since it bills until dropped.
 
+### 8. Judge answers, run end to end, compare versions
+Replay only checks one turn at a time against the teacher. These steps check answer quality and full agent behavior.
+```bash
+# LLM-judge the final answers in the replay outputs (same judge and prompt for every model)
+python sft/judge_answers.py sft/eval/base_qwen35_4b.jsonl sft/eval/student_qwen35_4b_v4.jsonl
+
+# The student drives the whole agent loop: tools execute live, traces are uploaded and scored by traces/score_run.py
+python sft/rollout_student.py --label e2e_v5 --source checkpoint --job-id <job_id> --checkpoint <ckpt> \
+  --holdout sft/data_v5/holdout_ids.json --score
+
+# Compare runs on identical cases, with the teacher scored on the same cases and 95% intervals
+python sft/compare_versions.py --runs e2e_base e2e_v5 --teacher teacher_sonnet45_v1,teacher_sonnet45_v1_adv \
+  --offline base_qwen35_4b student_qwen35_4b_v5
+
+# Fail on regressions against a baseline run (exit code 1)
+python sft/regression_gate.py --candidate e2e_v5 --baseline e2e_base --max-unexpected-writes 0
+```
+`rollout_student.py` runs the benchmark's holdout and adversarial cases (`--cases holdout|adversarial|both`). `GET_TICKET`, `LOOKUP_CUSTOMER` and `KB_SEARCH` run against Snowflake. `CREATE_ESCALATION` is a dry run: it validates the same way but writes nothing. Analytics SQL runs through shims over the physical tables, which `--validate-shim 120` checks against recorded teacher results (116 of 120 identical ignoring row order in our run; the rest are `LIMIT` tie-breaks). Pass `--deployment-id` to reuse a deployment, and drop it yourself afterwards. Traces are written to `sft/rollouts/` (gitignored).
+
 ## Results from our run
 
 Teacher (Sonnet 4.5): 87.7% pass on 1,900 standard cases, 0 policy violations; 50.3% on adversarial cases.
@@ -139,7 +158,9 @@ GROUP BY 1, 2 ORDER BY 3 DESC;
 - **Eval prompts were smaller than real agent traffic.** They averaged ~4k tokens and lacked the ~30k-token Cortex Agents platform context, so real per-request GPU time would be higher.
 - **The GPU wasn't saturated** at 8 concurrent requests.
 - **Idle time is billed.** A deployment bills until it is dropped, whether or not it is serving.
-- **Only offline replay was measured.** End-to-end savings depend on fine-tuned models being selectable as the agent orchestration model, and on the student passing the full benchmark.
+- **Replay and end-to-end are different measurements.** Replay (step 7) scores one turn at a time against the teacher. `sft/rollout_student.py` (step 8) runs the student through the whole loop with live tools. Cost savings still depend on fine-tuned models being selectable as the agent orchestration model.
+- **Single runs.** End-to-end results come from one temperature-0 run per model; differences inside the reported intervals aren't reliable.
+- **No adversarial filter in front.** The adversarial set measures the orchestrator alone. A production design would put a separate safety gateway and server-side authorization in front of it.
 
 ## What we learned (already handled in the code)
 

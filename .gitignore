@@ -8,3 +8,4 @@ sft/teacher_scores.json
 sft/real_customers.json
 *.log
 sft/runs/
+sft/rollouts/

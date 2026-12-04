@@ -30,7 +30,13 @@ JOIN CT_DEMO_DB.CORTEX_TRAINING.AGENT_BENCHMARK_RUNS r USING (RUN_NAME, CASE_ID)
 GROUP BY 1, 2 ORDER BY 2, 1;
 ```
 
+## Scoring a student model
+Fine-tuned models can't yet be selected as a Cortex Agent orchestration model, so `traces/benchmark_run.py` can't run them. Use `sft/rollout_student.py` instead: it drives the agent loop with the deployed student, runs the same tools (escalations as a dry run), writes traces in this format and uploads them as a run, and `--score` runs `traces/score_run.py` on them. Then:
+- `python sft/compare_versions.py --runs <run> ... --teacher teacher_sonnet45_v1,teacher_sonnet45_v1_adv` compares runs on the cases they all share, so a student and the teacher are scored on identical cases (pass % carries a 95% Wilson interval).
+- `python sft/regression_gate.py --candidate <run> --baseline <run>` exits 1 if pass rate drops, or policy violations, unexpected writes or turn-cap hits rise.
+
 ## Caveats
+- The judge sees the final answer and the names of the tools called, not the tool outputs, so an answer with invented numbers can still pass. Check failures and a sample of passes by hand.
 - Tool UDFs read the live `CORTEX_TRAINING` tables. Don't modify TICKETS/CUSTOMERS/KB_ARTICLES between runs; use `CORTEX_TRAINING_BENCH_V1` as the reference copy. `CREATE_ESCALATION` writes to `ESCALATIONS`, which no read tool depends on.
 - The Cortex Agents platform system prompt (~30k tokens) is not returned in traces, so offline replay against models outside Cortex Agents is approximate.
 - LLM-judge verdicts are a second opinion; spot-check failures before trusting a pass-rate difference under ~3 points.

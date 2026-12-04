@@ -26,15 +26,18 @@ teacher (SUPPORT_AGENT_TEACHER, orchestrated by Claude Sonnet 4.5):
 The teacher's scores set the quality bar, and the teacher's passing traces become the student's
 training data (see sft/convert.py).
 
-The fine-tuned student can't be selected as a Cortex Agent orchestration model yet, so it was
-not run through this script. Instead, sft/eval_student.py evaluates it offline by next-turn
-replay. It deploys the model with Cortex Training, takes held-out teacher traces (cases never
-seen in training), feeds the student the teacher's conversation up to each assistant turn, and
-compares the student's turn with the teacher's: right kind of turn (tool call vs. answer), same
-tools, same ticket/customer IDs, with final answers sent to an LLM judge. The base model goes
-through the same replay as a baseline. This measures single-turn agreement with the teacher, not
-end-to-end agent behavior. Once fine-tuned models can orchestrate agents, a student agent can be
-passed to --agent here and scored with score_run.py like the teacher.
+The fine-tuned student can't be selected as a Cortex Agent orchestration model yet, so it can't
+be run through this script. sft/rollout_student.py runs it end to end instead (same cases, live
+tools, traces scored by score_run.py).
+
+sft/eval_student.py evaluates it offline by next-turn replay. It deploys the model with Cortex
+Training, takes held-out teacher traces (cases never seen in training), feeds the student the
+teacher's conversation up to each assistant turn, and compares the student's turn with the
+teacher's: right kind of turn (tool call vs. answer), same tools, same ticket/customer IDs, with
+final answers sent to an LLM judge (sft/judge_answers.py). The base model goes through the same
+replay as a baseline. This measures single-turn agreement with the teacher, not end-to-end agent
+behavior. Once fine-tuned models can orchestrate agents, a student agent can be passed to --agent
+here and scored with score_run.py like the teacher.
 """
 import argparse
 import json
